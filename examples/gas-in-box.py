@@ -42,7 +42,8 @@ from mirgecom.euler import euler_operator
 from mirgecom.navierstokes import ns_operator
 from mirgecom.simutil import (
     get_sim_timestep,
-    distribute_mesh
+    distribute_mesh,
+    queue_finish,
 )
 from mirgecom.utils import force_evaluation
 from mirgecom.io import make_init_message
@@ -79,7 +80,7 @@ from mirgecom.logging_quantities import (
     initialize_logmgr,
     # logmgr_add_many_discretization_quantities,
     logmgr_add_cl_device_info,
-    logmgr_add_device_memory_usage
+#     logmgr_add_device_memory_usage
 )
 import cantera
 
@@ -143,9 +144,9 @@ def main(actx_class, use_esdg=False, use_tpe=False,
 
     # some i/o frequencies
     nstatus = 1
-    nrestart = 100
-    nviz = 1
-    nhealth = 1
+    nrestart = -1
+    nviz = -1
+    nhealth = -1
 
     rst_path = "restart_data/"
     rst_pattern = (
@@ -232,7 +233,7 @@ def main(actx_class, use_esdg=False, use_tpe=False,
 
     if logmgr:
         logmgr_add_cl_device_info(logmgr, queue)
-        logmgr_add_device_memory_usage(logmgr, queue)
+#         logmgr_add_device_memory_usage(logmgr, queue)
 
         vis_timer = IntervalTimer("t_vis", "Time spent visualizing")
         logmgr.add_quantity(vis_timer)
@@ -690,6 +691,7 @@ def main(actx_class, use_esdg=False, use_tpe=False,
     def my_post_step(step, t, dt, state):
         if logmgr:
             set_dt(logmgr, dt)
+            queue_finish(queue)
             logmgr.tick_after()
         return state, dt
 
