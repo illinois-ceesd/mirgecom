@@ -155,7 +155,9 @@ def _advance_state_stepper_func(rhs, timestepper, state, t_final, dt=0,
 
     timestepper(state=state, t=t, dt=dt, rhs=maybe_compiled_rhs)
 
-    actx.queue.finish()
+    # contexts without a CL queue (NumPy, CuPy)
+    if getattr(actx, "queue", None) is not None:
+        actx.queue.finish()
     t2 = time.time()
     print(f"compile time: {t2-t1} s")
 

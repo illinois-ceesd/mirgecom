@@ -26,6 +26,7 @@ THE SOFTWARE.
 
 import logging
 import argparse
+import sys
 import numpy as np
 from functools import partial
 
@@ -43,7 +44,6 @@ from mirgecom.navierstokes import ns_operator
 from mirgecom.simutil import (
     get_sim_timestep,
     distribute_mesh,
-    queue_finish,
 )
 from mirgecom.utils import force_evaluation
 from mirgecom.io import make_init_message
@@ -80,7 +80,8 @@ from mirgecom.logging_quantities import (
     initialize_logmgr,
     # logmgr_add_many_discretization_quantities,
     logmgr_add_cl_device_info,
-#     logmgr_add_device_memory_usage
+    logmgr_add_device_memory_usage,
+    logmgr_add_mempool_usage,
 )
 import cantera
 
@@ -91,6 +92,15 @@ class MyRuntimeError(RuntimeError):
     """Simple exception to kill the simulation."""
 
     pass
+
+
+def queue_finish(queue):
+    """Finish the CL queue, or synchronize the CUDA device for CuPy.
+    Per-step walltimes will include all device work."""
+    if queue is not None:
+        queue.finish()
+    elif "cupy" in sys.modules:
+        sys.modules["cupy"].cuda.runtime.deviceSynchronize()
 
 
 @mpi_entry_point
@@ -233,7 +243,9 @@ def main(actx_class, use_esdg=False, use_tpe=False,
 
     if logmgr:
         logmgr_add_cl_device_info(logmgr, queue)
-#         logmgr_add_device_memory_usage(logmgr, queue)
+        # cuMemGetInfo fails (CUDA ctx not initialized under OpenCL);
+        # log memory-pool usage instead; device memory sampled using nvidia-smi
+        logmgr_add_mempool_usage(logmgr, getattr(actx, "allocator", None))
 
         vis_timer = IntervalTimer("t_vis", "Time spent visualizing")
         logmgr.add_quantity(vis_timer)
@@ -759,6 +771,8 @@ if __name__ == "__main__":
                         help="number of timesteps to take")
     parser.add_argument("--numpy", action="store_true",
         help="use numpy-based eager actx.")
+    parser.add_argument("--cupy", action="store_true",
+        help="use cupy-based eager actx.")
     parser.add_argument("-d", "--dimension", type=int, choices=[1, 2, 3],
                         help="spatial dimension of simulation")
     parser.add_argument("-i", "--iters", type=int, default=1,
@@ -813,7 +827,8 @@ if __name__ == "__main__":
 
     from mirgecom.array_context import get_reasonable_array_context_class
     actx_class = get_reasonable_array_context_class(
-        lazy=args.lazy, distributed=True, profiling=args.profiling, numpy=args.numpy)
+        lazy=args.lazy, distributed=True, profiling=args.profiling, numpy=args.numpy,
+        **({"cupy": True} if args.cupy else {}))
 
     logging.basicConfig(format="%(message)s", level=logging.INFO)
     if args.casename:
